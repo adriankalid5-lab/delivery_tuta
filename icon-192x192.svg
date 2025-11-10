@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="192" height="192" viewBox="0 0 192 192">
+  <rect width="100%" height="100%" rx="24" ry="24" fill="#00a868"/>
+  <!-- simple burger-ish layers -->
+  <g transform="translate(24,38)">
+    <rect x="0" y="36" width="144" height="20" rx="10" fill="#8B4513" />
+    <rect x="6" y="18" width="132" height="20" rx="10" fill="#F4A460" />
+    <rect x="0" y="0" width="144" height="18" rx="9" fill="#FFD54F" />
+    <circle cx="28" cy="9" r="3" fill="#9ACD32" />
+    <circle cx="58" cy="9" r="3" fill="#9ACD32" />
+    <circle cx="88" cy="9" r="3" fill="#9ACD32" />
+  </g>
+  <text x="96" y="164" font-family="Arial, Helvetica, sans-serif" font-size="36" fill="white" font-weight="700" text-anchor="middle">T</text>
+</svg>

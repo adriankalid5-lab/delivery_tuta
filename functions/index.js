@@ -133,3 +133,82 @@ exports.enviarNotificacaoMudancaStatus = functions.database
             return null;
         }
     });
+
+    // Envia notificação quando um pedido é CRIADO (opcional: aviso para o estabelecimento / cliente)
+    exports.enviarNotificacaoAoCriarPedido = functions.database
+        .ref('/delivery_pedidos/{pedidoId}')
+        .onCreate(async (snapshot, context) => {
+            const pedidoId = context.params.pedidoId;
+            const pedido = snapshot.val();
+
+            console.log(`Novo pedido criado: ${pedidoId}`, pedido && pedido.codigo ? `codigo=${pedido.codigo}` : 'sem codigo');
+
+            if (!pedido) {
+                console.log('Pedido inexistente. Abortando.');
+                return null;
+            }
+
+            // Coleta tokens (suporta fcmTokens map e fcmToken legado)
+            const tokensSet = new Set();
+            if (pedido.fcmTokens && typeof pedido.fcmTokens === 'object') {
+                Object.keys(pedido.fcmTokens).forEach(t => tokensSet.add(t));
+            }
+            if (pedido.fcmToken && typeof pedido.fcmToken === 'string') {
+                tokensSet.add(pedido.fcmToken);
+            }
+
+            const tokens = Array.from(tokensSet);
+            if (tokens.length === 0) {
+                console.log('Nenhum token para este pedido. Nada a enviar.');
+                return null;
+            }
+
+            const title = '🆕 Pedido recebido';
+            const body = `Recebemos seu pedido ${pedido.codigo || ''}. Acompanhe o status.`;
+
+            const messages = tokens.map(token => ({
+                token,
+                notification: {
+                    title,
+                    body: `Pedido ${pedido.codigo || ''}: recebido com sucesso.`
+                },
+                data: {
+                    pedidoId: pedidoId,
+                    codigo: pedido.codigo || '',
+                    timestamp: new Date().toISOString()
+                },
+                webpush: {
+                    fcmOptions: { link: '/' },
+                    notification: {
+                        icon: '/oficial/img/Captura_de_tela_2025-11-06_123540-removebg-preview.png',
+                        badge: '/oficial/img/Captura_de_tela_2025-11-06_123540-removebg-preview.png'
+                    }
+                }
+            }));
+
+            try {
+                const batchResponse = await admin.messaging().sendAll(messages);
+                console.log(`Enviar ao criar pedido: ${batchResponse.successCount} sucesso(s), ${batchResponse.failureCount} falha(s)`);
+
+                batchResponse.responses.forEach(async (resp, idx) => {
+                    if (!resp.success) {
+                        const err = resp.error;
+                        console.error('Erro enviando para token', tokens[idx], err);
+                        const code = err && err.code ? err.code : '';
+                        if (code.includes('registration-token-not-registered') || code.includes('invalid-registration-token') || code.includes('messaging/registration-token-not-registered') || code.includes('messaging/invalid-registration-token')) {
+                            try {
+                                await admin.database().ref(`/delivery_pedidos/${pedidoId}/fcmTokens/${tokens[idx]}`).remove();
+                                console.log('Token inválido removido:', tokens[idx]);
+                            } catch (removeErr) {
+                                console.warn('Erro removendo token inválido:', removeErr);
+                            }
+                        }
+                    }
+                });
+
+                return batchResponse;
+            } catch (error) {
+                console.error('Erro ao enviar notificações ao criar pedido:', error);
+                return null;
+            }
+        });
