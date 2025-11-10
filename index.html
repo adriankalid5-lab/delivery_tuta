@@ -13,15 +13,15 @@
     <meta name="apple-mobile-web-app-title" content="Tuta Delivery">
     
     <!-- Manifest -->
-    <link rel="manifest" href="/manifest.json">
+    <link rel="manifest" href="manifest.json">
     
     <!-- Apple Touch Icons -->
-    <link rel="apple-touch-icon" href="/img/icon-152x152.png">
-    <link rel="apple-touch-icon" sizes="180x180" href="/img/icon-192x192.png">
+    <link rel="apple-touch-icon" href="img/Captura_de_tela_2025-11-06_123540-removebg-preview.png">
+    <link rel="apple-touch-icon" sizes="180x180" href="img/Captura_de_tela_2025-11-06_123540-removebg-preview.png">
     
     <!-- Favicon -->
-    <link rel="icon" type="image/png" sizes="32x32" href="/img/icon-72x72.png">
-    <link rel="icon" type="image/png" sizes="16x16" href="/img/icon-72x72.png">
+    <link rel="icon" type="image/png" sizes="32x32" href="img/Captura_de_tela_2025-11-06_123540-removebg-preview.png">
+    <link rel="icon" type="image/png" sizes="16x16" href="img/Captura_de_tela_2025-11-06_123540-removebg-preview.png">
     
     <title>Tuta Lanches - Delivery</title>
     <style>
@@ -930,14 +930,22 @@
 
         // Registra o Service Worker
         if ('serviceWorker' in navigator) {
-            window.addEventListener('load', () => {
-                navigator.serviceWorker.register('/service-worker.js')
-                    .then((registration) => {
-                        console.log('[PWA] Service Worker registrado:', registration.scope);
-                    })
-                    .catch((error) => {
-                        console.log('[PWA] Erro ao registrar Service Worker:', error);
-                    });
+            window.addEventListener('load', async () => {
+                // registrar service worker relativo para funcionar localmente e no deploy (./service-worker.js)
+                try {
+                    const reg = await navigator.serviceWorker.register('./service-worker.js', { scope: './' });
+                    console.log('[PWA] Service Worker registrado:', reg.scope);
+                } catch (error) {
+                    console.log('[PWA] Erro ao registrar service-worker.js:', error);
+                }
+
+                // registrar também o firebase messaging service worker (background messages)
+                try {
+                    const reg2 = await navigator.serviceWorker.register('./firebase-messaging-sw.js', { scope: './' });
+                    console.log('[PWA] firebase-messaging-sw.js registrado:', reg2.scope);
+                } catch (error) {
+                    console.log('[PWA] Erro ao registrar firebase-messaging-sw.js:', error);
+                }
             });
         }
 
@@ -1053,7 +1061,7 @@
 
         // CHAVE VAPID (Você precisa gerar no Firebase Console)
         // Acesse: Firebase Console > Project Settings > Cloud Messaging > Web Push certificates
-        const VAPID_KEY = "BNhQ9QqvZ_YOUR_VAPID_KEY_HERE"; // SUBSTITUA pela sua chave VAPID
+    const VAPID_KEY = "BMZN2rCDXLucmT1KniAzIMRMXC7gMACNMTU-RE7S9unq-rxmRMNrtoumWNK-HCxtYyH1ooC25UDW3NN3vH8Fg4c"; // CHAVE VAPID pública adicionada
 
         // Variável global para armazenar o token FCM
         let fcmToken = null;
@@ -1351,6 +1359,14 @@
 
             // Remove listener anterior se existir
             if (activeOrderListener && currentOrderKey) {
+                try {
+                    // onValue returns an unsubscribe function in modular SDK
+                    if (typeof activeOrderListener === 'function') {
+                        activeOrderListener();
+                    }
+                } catch (e) {
+                    console.warn('Erro ao remover listener anterior:', e);
+                }
                 activeOrderListener = null;
                 currentOrderKey = null;
             }
@@ -1392,6 +1408,7 @@
                         activeOrderListener = onValue(orderRef, (snapshot) => {
                             if (snapshot.exists()) {
                                 const pedidoEncontrado = snapshot.val();
+                                // snapshot received (debug UI removed)
                                 
                                 // Detecta mudança de status e toca som
                                 if (ultimoStatus && ultimoStatus !== pedidoEncontrado.status) {
@@ -1456,6 +1473,7 @@
 
         // Renderiza pedido com barra de progresso
         function renderOrderWithProgressBar(pedidoEncontrado, codigo) {
+            // renderOrderWithProgressBar called
             const resultado = document.getElementById('resultadoPedido');
             const status = pedidoEncontrado.status || 'Pendente';
             
@@ -1471,6 +1489,7 @@
 
             resultado.innerHTML = `
                 <div style="background: white; border-radius: 12px; padding: 25px; margin-top: 20px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); max-width: 500px; margin-left: auto; margin-right: auto;">
+                    <!-- debug box removed -->
                     <!-- Cabeçalho com Código -->
                     <div style="text-align: center; margin-bottom: 20px;">
                         <div style="font-size: 70px; margin-bottom: 10px; animation: pulse 2s infinite;">${emoji}</div>
@@ -1562,21 +1581,29 @@
                     // Obtém o token FCM
                     try {
                         const token = await getToken(messaging, { vapidKey: VAPID_KEY });
-                        
+
                         if (token) {
                             console.log('Token FCM obtido:', token);
                             fcmToken = token;
-                            
-                            // Salva o token no pedido para enviar notificações
-                            const tokenRef = ref(database, `delivery_pedidos/${pedidoKey}/fcmToken`);
-                            await set(tokenRef, token);
-                            
-                            console.log('Token salvo no pedido!');
+
+                            // Salva o token no pedido para enviar notificações (suporta múltiplos tokens)
+                            const tokenRef = ref(database, `delivery_pedidos/${pedidoKey}/fcmTokens/${token}`);
+                            await set(tokenRef, true);
+
+                            console.log('Token salvo no pedido (fcmTokens)!');
                         } else {
                             console.log('Não foi possível obter o token FCM');
                         }
                     } catch (error) {
                         console.error('Erro ao obter token FCM:', error);
+                        // Se for erro de API key inválida, dar instrução clara
+                        try {
+                            const msg = error && error.message ? error.message : String(error);
+                            if (msg.includes('API key not valid') || msg.includes('INVALID_ARGUMENT')) {
+                                console.error('API key inválida ou com restrições. Verifique firebaseConfig.apiKey e restrições no Google Cloud Console.');
+                                alert('Erro de configuração FCM: API key inválida ou restrita. Verifique firebaseConfig.apiKey no index.html e as restrições da chave no Google Cloud Console.');
+                            }
+                        } catch (e) { /* ignore */ }
                     }
                 } else {
                     console.log('Permissão de notificação negada');
@@ -1604,12 +1631,39 @@
             if (Notification.permission === 'granted') {
                 new Notification(notificationTitle, notificationOptions);
             }
+
+            // Se a mensagem tiver dados do pedido e o usuário estiver visualizando esse pedido, atualiza a UI
+            try {
+                const data = payload.data || {};
+                if (data.pedidoId && currentOrderKey && data.pedidoId === currentOrderKey) {
+                    console.log('[onMessage] Atualizando pedido via payload', data.pedidoId);
+                    const orderRef = ref(database, `delivery_pedidos/${data.pedidoId}`);
+                    get(orderRef).then(sn => {
+                        if (sn.exists()) {
+                            const pedido = sn.val();
+                            // atualiza ultimoStatus antes de renderizar para evitar tocar som duplicado
+                            ultimoStatus = pedido.status;
+                            renderOrderWithProgressBar(pedido, data.codigo || '');
+                            // onMessage fetched latest pedido (debug UI removed)
+                        }
+                    }).catch(err => console.error('Erro ao buscar pedido via onMessage:', err));
+                }
+            } catch (e) {
+                console.warn('Erro processando payload onMessage:', e);
+            }
         });
 
         // Função para voltar à busca
         window.voltarBusca = function() {
             // Remove o listener ativo
             if (activeOrderListener && currentOrderKey) {
+                try {
+                    if (typeof activeOrderListener === 'function') {
+                        activeOrderListener();
+                    }
+                } catch (e) {
+                    console.warn('Erro ao remover listener ativo:', e);
+                }
                 activeOrderListener = null;
                 currentOrderKey = null;
             }
@@ -2002,6 +2056,31 @@
             };
 
             try {
+                // Tenta obter token FCM para salvar junto ao pedido (se o usuário já deu permissão)
+                try {
+                        if (Notification.permission === 'granted') {
+                            try {
+                                const token = await getToken(messaging, { vapidKey: VAPID_KEY });
+                                if (token) {
+                                    // Armazenar token localmente e também colocar no pedido como objeto de tokens
+                                    localStorage.setItem('fcmTokenLocal', token);
+                                    order.fcmTokens = { [token]: true };
+                                    console.log('Token FCM adicionado ao pedido antes de salvar:', token);
+                                }
+                            } catch (errToken) {
+                                console.error('Erro obtendo token FCM antes de salvar pedido:', errToken);
+                                try {
+                                    const msg = errToken && errToken.message ? errToken.message : String(errToken);
+                                    if (msg.includes('API key not valid') || msg.includes('INVALID_ARGUMENT')) {
+                                        alert('Erro FCM: API key inválida ou restrita. Verifique firebaseConfig.apiKey em index.html e restrições no Google Cloud Console.');
+                                    }
+                                } catch(e){}
+                            }
+                        }
+                } catch (e) {
+                    console.warn('Não foi possível obter token FCM antes de salvar o pedido:', e);
+                }
+
                 // Salva no Firebase no nó delivery_pedidos
                 const pedidosRef = ref(database, 'delivery_pedidos');
                 await push(pedidosRef, order);
@@ -2020,7 +2099,7 @@
                             <strong style="font-size: 14px; color: #666;">Código do pedido:</strong><br>
                             <strong style="font-size: 28px; color: #00a868; letter-spacing: 3px;" id="orderCodeText">${orderCode}</strong>
                         </p>
-                        <button style="background: #00a868; color: white; border: none; padding: 12px 24px; border-radius: 8px; font-size: 16px; cursor: pointer; margin: 10px 0; width: 100%; font-weight: 600;" onclick="copyOrderCode('${orderCode}')">
+                        <button style="background: #00a868; color: white; border: none; padding: 12px 24px; border-radius: 8px; font-size: 16px; cursor: pointer; margin: 10px 0; width: 100%; font-weight: 600;" onclick="copyOrderCode('${orderCode}', event)">
                             📋 Copiar Código
                         </button>
                         <p style="color: #666; font-size: 14px;">💡 Use este código para acompanhar seu pedido</p>
@@ -2037,15 +2116,36 @@
         }
 
         window.copyOrderCode = function(code) {
+            // now accept an optional event as second param, but remain backwards-compatible
+            const args = Array.from(arguments);
+            const evt = args.length > 1 ? args[1] : null;
             navigator.clipboard.writeText(code).then(() => {
-                const btn = event.target;
-                const originalText = btn.innerHTML;
-                btn.innerHTML = '✅ Copiado!';
-                btn.style.background = '#4CAF50';
-                setTimeout(() => {
-                    btn.innerHTML = originalText;
-                    btn.style.background = '#00a868';
-                }, 2000);
+                let btn = null;
+                try {
+                    if (evt && evt.target) btn = evt.target;
+                } catch (e) {
+                    btn = null;
+                }
+                if (!btn) {
+                    // fallback: try to find a button that contains the code text or has known text
+                    btn = document.querySelector('button[onclick^="copyOrderCode("]') || null;
+                }
+                if (btn) {
+                    const originalText = btn.innerHTML;
+                    btn.innerHTML = '✅ Copiado!';
+                    const originalBg = btn.style.background;
+                    btn.style.background = '#4CAF50';
+                    setTimeout(() => {
+                        try { btn.innerHTML = originalText; btn.style.background = originalBg; } catch(e){}
+                    }, 2000);
+                } else {
+                    // If we can't find the button, show a small toast instead
+                    const t = document.createElement('div');
+                    t.textContent = '✅ Código copiado para a área de transferência';
+                    t.style.cssText = 'position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#4CAF50;color:white;padding:10px 14px;border-radius:8px;z-index:9999;';
+                    document.body.appendChild(t);
+                    setTimeout(()=>t.remove(),2000);
+                }
             }).catch(err => {
                 console.error('Erro ao copiar:', err);
                 alert('Código: ' + code);
@@ -2081,7 +2181,58 @@
             document.getElementById('searchBar').style.display = 'block';
             document.getElementById('categoriesNav').style.display = 'flex';
             renderProducts();
+            // Se não houver token local e o usuário ainda não negou permissões, mostrar um convite discreto
+            initNotificationBannerIfNeeded();
         });
+
+        // Mostra um banner discreto convidando o usuário a ativar notificações
+        function initNotificationBannerIfNeeded() {
+            try {
+                const localToken = localStorage.getItem('fcmTokenLocal');
+                if (localToken) return; // já temos token local
+
+                if (!('Notification' in window)) return;
+                if (Notification.permission === 'granted' || Notification.permission === 'denied') return;
+
+                const banner = document.createElement('div');
+                banner.id = 'notifyBanner';
+                banner.style.cssText = 'position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,0.8); color: white; padding: 12px 16px; border-radius: 12px; z-index: 9999; display: flex; gap:10px; align-items: center;';
+                banner.innerHTML = `
+                    <div style="font-weight:700;">🔔 Ative notificações</div>
+                    <div style="font-size:13px; opacity:0.9;">Receba atualizações do pedido</div>
+                    <button id="enableNotifyBtn" style="margin-left:10px; background:#00a868; color:white; border:none; padding:8px 12px; border-radius:8px; cursor:pointer; font-weight:700;">Ativar</button>
+                    <button id="dismissNotifyBtn" style="margin-left:6px; background:transparent; color:white; border:1px solid rgba(255,255,255,0.2); padding:6px 10px; border-radius:8px; cursor:pointer;">×</button>
+                `;
+                document.body.appendChild(banner);
+
+                document.getElementById('enableNotifyBtn').addEventListener('click', async () => {
+                    await requestNotificationPermissionGeneric();
+                    document.getElementById('notifyBanner')?.remove();
+                });
+                document.getElementById('dismissNotifyBtn').addEventListener('click', () => {
+                    document.getElementById('notifyBanner')?.remove();
+                });
+            } catch (e) {
+                console.warn('Erro ao iniciar banner de notificações:', e);
+            }
+        }
+
+        // Pede permissão ao usuário e salva token localmente para uso posterior
+        async function requestNotificationPermissionGeneric() {
+            try {
+                if (!('Notification' in window)) return;
+                const permission = await Notification.requestPermission();
+                if (permission === 'granted') {
+                    const token = await getToken(messaging, { vapidKey: VAPID_KEY });
+                    if (token) {
+                        localStorage.setItem('fcmTokenLocal', token);
+                        console.log('Token FCM salvo localmente:', token);
+                    }
+                }
+            } catch (e) {
+                console.error('Erro ao solicitar permissão genérica:', e);
+            }
+        }
 
         // Fecha modal ao clicar fora
         window.onclick = function(event) {
@@ -2090,6 +2241,71 @@
                 closeCart();
             }
         }
+
+        // ====== PAINEL DE DEBUG (ajuda a diagnosticar apiKey / getToken) ======
+        function createDebugPanel() {
+            try {
+                const panel = document.createElement('div');
+                panel.id = 'debugPanel';
+                panel.style.cssText = 'position:fixed;top:100px;right:12px;background:rgba(0,0,0,0.75);color:#fff;padding:10px 12px;border-radius:10px;z-index:99999;font-size:13px;max-width:320px;box-shadow:0 6px 24px rgba(0,0,0,0.4);';
+
+                const shortApiKey = (firebaseConfig && firebaseConfig.apiKey) ? (firebaseConfig.apiKey.slice(0,8) + '…' + firebaseConfig.apiKey.slice(-4)) : 'não definido';
+                const origin = window.location.origin;
+                const localToken = localStorage.getItem('fcmTokenLocal') || '';
+
+                panel.innerHTML = `
+                    <div style="font-weight:700;margin-bottom:6px;">Debug FCM</div>
+                    <div style="font-size:12px;margin-bottom:6px;">apiKey: <code style=\"color:#ffd700;background:transparent;border:none;\">${shortApiKey}</code></div>
+                    <div style="font-size:12px;margin-bottom:8px;">origin: <span style=\"color:#b7e4c7\">${origin}</span></div>
+                    <div style="font-size:12px;margin-bottom:8px;">token local: <span id=\"debugTokenDisplay\" style=\"color:#fff;word-break:break-all\">${localToken || '<i>vazio</i>'}</span></div>
+                    <div style="display:flex;gap:6px;">
+                        <button id="btnTestGetToken" style="flex:1;background:#00a868;border:none;color:white;padding:8px;border-radius:8px;cursor:pointer;font-weight:700">Testar getToken</button>
+                        <button id="btnRefreshDebug" style="background:#444;border:none;color:white;padding:8px;border-radius:8px;cursor:pointer">Atualizar</button>
+                    </div>
+                    <div id="debugMsg" style="margin-top:8px;font-size:12px;color:#ffd7d7;word-break:break-word;"></div>
+                `;
+
+                document.body.appendChild(panel);
+
+                document.getElementById('btnTestGetToken').addEventListener('click', async () => {
+                    const dbg = document.getElementById('debugMsg');
+                    dbg.textContent = 'Solicitando token... (verifique Network → firebaseinstallations)';
+                    try {
+                        const token = await getToken(messaging, { vapidKey: VAPID_KEY });
+                        if (token) {
+                            localStorage.setItem('fcmTokenLocal', token);
+                            document.getElementById('debugTokenDisplay').innerHTML = token;
+                            dbg.style.color = '#b7f6c1';
+                            dbg.textContent = 'Token obtido com sucesso (200). Copiado para localStorage.';
+                        } else {
+                            dbg.style.color = '#ffd7d7';
+                            dbg.textContent = 'Não foi possível obter token (null). Verifique console e restrições da API key.';
+                        }
+                    } catch (err) {
+                        console.error('Erro debug getToken:', err);
+                        dbg.style.color = '#ffd7d7';
+                        const msg = err && err.message ? err.message : String(err);
+                        dbg.textContent = 'Erro: ' + msg;
+                        if (msg.includes('API key not valid') || msg.includes('INVALID_ARGUMENT')) {
+                            dbg.innerHTML += '<br>Mensagem indica: API key inválida ou restrita.';
+                        }
+                    }
+                });
+
+                document.getElementById('btnRefreshDebug').addEventListener('click', () => {
+                    const tk = localStorage.getItem('fcmTokenLocal') || '';
+                    document.getElementById('debugTokenDisplay').innerHTML = tk || '<i>vazio</i>';
+                    const m = document.getElementById('debugMsg'); if (m) m.textContent = '';
+                });
+            } catch (e) {
+                console.warn('Erro ao criar painel debug:', e);
+            }
+        }
+
+        // Cria o painel após DOMContentLoaded
+        window.addEventListener('DOMContentLoaded', () => {
+            createDebugPanel();
+        });
     </script>
 </body>
 </html>

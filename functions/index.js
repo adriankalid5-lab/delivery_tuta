@@ -51,9 +51,24 @@ exports.enviarNotificacaoMudancaStatus = functions.database
         
         const pedido = pedidoSnapshot.val();
 
-        // Verifica se o pedido tem token FCM
-        if (!pedido || !pedido.fcmToken) {
-            console.log('Pedido não tem token FCM. Notificação não enviada.');
+        // Coleta tokens FCM (suporta fcmTokens map e campo legada fcmToken)
+        if (!pedido) {
+            console.log('Pedido não encontrado.');
+            return null;
+        }
+
+        // tokens pode vir em pedido.fcmTokens (objeto) ou pedido.fcmToken (string antiga)
+        const tokensSet = new Set();
+        if (pedido.fcmTokens && typeof pedido.fcmTokens === 'object') {
+            Object.keys(pedido.fcmTokens).forEach(t => tokensSet.add(t));
+        }
+        if (pedido.fcmToken && typeof pedido.fcmToken === 'string') {
+            tokensSet.add(pedido.fcmToken);
+        }
+
+        const tokens = Array.from(tokensSet);
+        if (tokens.length === 0) {
+            console.log('Nenhum token FCM encontrado para o pedido. Notificação não enviada.');
             return null;
         }
 
@@ -65,9 +80,9 @@ exports.enviarNotificacaoMudancaStatus = functions.database
             return null;
         }
 
-        // Monta a mensagem de notificação
-        const message = {
-            token: pedido.fcmToken,
+        // Monta mensagens para todos os tokens (usa sendAll para enviar em lote)
+        const messages = tokens.map(token => ({
+            token: token,
             notification: {
                 title: notification.title,
                 body: `Pedido ${pedido.codigo}: ${notification.body}`
@@ -80,23 +95,41 @@ exports.enviarNotificacaoMudancaStatus = functions.database
             },
             webpush: {
                 fcmOptions: {
-                    link: 'https://seu-site.com/index.html' // SUBSTITUA pela URL do seu site
+                    link: 'https://adriankalid5-lab.github.io/oficial/'
                 },
                 notification: {
-                    icon: '/img/logo.png',
-                    badge: '/img/badge.png',
+                    icon: '/oficial/img/Captura_de_tela_2025-11-06_123540-removebg-preview.png',
+                    badge: '/oficial/img/Captura_de_tela_2025-11-06_123540-removebg-preview.png',
                     vibrate: [200, 100, 200]
                 }
             }
-        };
+        }));
 
-        // Envia a notificação
+        // Envia em lote e trata tokens inválidos
         try {
-            const response = await admin.messaging().send(message);
-            console.log('✅ Notificação enviada com sucesso:', response);
-            return response;
+            const batchResponse = await admin.messaging().sendAll(messages);
+            console.log(`✅ Enviadas ${batchResponse.successCount} notificações; ${batchResponse.failureCount} falhas.`);
+
+            // Para cada resposta com erro, remover o token inválido do DB
+            batchResponse.responses.forEach(async (resp, idx) => {
+                if (!resp.success) {
+                    const err = resp.error;
+                    console.error('Erro enviando para token', tokens[idx], err);
+                    const code = err.code || '';
+                    if (code.includes('registration-token-not-registered') || code.includes('invalid-registration-token') || code.includes('messaging/registration-token-not-registered') || code.includes('messaging/invalid-registration-token')) {
+                        try {
+                            await admin.database().ref(`/delivery_pedidos/${pedidoId}/fcmTokens/${tokens[idx]}`).remove();
+                            console.log('Token inválido removido:', tokens[idx]);
+                        } catch (removeErr) {
+                            console.warn('Erro removendo token inválido:', removeErr);
+                        }
+                    }
+                }
+            });
+
+            return batchResponse;
         } catch (error) {
-            console.error('❌ Erro ao enviar notificação:', error);
+            console.error('❌ Erro ao enviar notificações em lote:', error);
             return null;
         }
     });
